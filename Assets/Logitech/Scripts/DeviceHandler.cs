@@ -6,17 +6,17 @@ public class DeviceHandler : MonoBehaviour
 {
     public GameObject LeftHand;
     public GameObject RightHand;
+
     private void Awake()
     {
         InputDevices.deviceConnected += DeviceConnected;
         InputDevices.deviceDisconnected += DeviceDisconnected;
-        List<InputDevice> devices = new List<InputDevice>();
+        var devices = new List<InputDevice>();
         InputDevices.GetDevices(devices);
-        foreach (InputDevice device in devices)
-        {
-            DeviceConnected(device);
-        }
+        foreach (var d in devices)
+            DeviceConnected(d);
     }
+
     private void OnDestroy()
     {
         InputDevices.deviceConnected -= DeviceConnected;
@@ -25,33 +25,30 @@ public class DeviceHandler : MonoBehaviour
     private void DeviceDisconnected(InputDevice device)
     {
         Debug.Log($"Device disconnected: {device.name}");
-        bool mxInkDisconnected = device.name.ToLower().Contains("logitech");
-        if (mxInkDisconnected)
+        if (device.name.ToLower().Contains("logitech"))
         {
             LeftHand.SetActive(false);
             RightHand.SetActive(false);
         }
     }
+
     private void DeviceConnected(InputDevice device)
     {
         Debug.Log($"Device connected: {device.name}");
-        bool mxInkConnected = device.name.ToLower().Contains("logitech");
-        if (mxInkConnected)
+        if (device.name.ToLower().Contains("logitech"))
         {
-            bool isOnRightHand = (device.characteristics & InputDeviceCharacteristics.Right) != 0;
-            LeftHand.SetActive(!isOnRightHand);
-            RightHand.SetActive(isOnRightHand);
+            bool right = (device.characteristics & InputDeviceCharacteristics.Right) != 0;
+            LeftHand.SetActive(!right);
+            RightHand.SetActive(right);
 
-            MxInkHandler MxInkStylus = FindFirstObjectByType<MxInkHandler>();
-            if (MxInkStylus)
+            var stylus = FindFirstObjectByType<MxInkHandler>();
+            if (stylus)
             {
-                MxInkStylus.SetHandedness(isOnRightHand);
-                LineDrawing lineDrawing = FindFirstObjectByType<LineDrawing>();
-                if (lineDrawing)
-                {
-                    lineDrawing.Stylus = MxInkStylus;
-                }
+                stylus.SetHandedness(right);
+                var drawer = FindFirstObjectByType<LineDrawing>();
+                if (drawer) drawer.Stylus = stylus;
             }
         }
     }
 }
+

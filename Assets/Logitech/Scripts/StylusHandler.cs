@@ -18,16 +18,12 @@ public abstract class StylusHandler : MonoBehaviour
 {
     protected StylusInputs _stylus;
 
-    public StylusInputs CurrentState
-    {
-        get { return _stylus; }
-    }
+    public StylusInputs CurrentState => _stylus;
+
     public void SetHandedness(bool isOnRightHand)
     {
         _stylus.isOnRightHand = isOnRightHand;
     }
-    public virtual bool CanDraw()
-    {
-        return true;
-    }
+
+    public virtual bool CanDraw() => true;
 }

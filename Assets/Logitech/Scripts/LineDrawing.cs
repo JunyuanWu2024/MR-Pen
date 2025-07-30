@@ -7,14 +7,13 @@ public class LineDrawing : MonoBehaviour
 {
     private List<GameObject> _lines = new List<GameObject>();
     private LineRenderer _currentLine;
-    private List<float> _currentLineWidths = new();
+    private List<float> _currentLineWidths = new List<float>();
 
     [SerializeField] float _maxLineWidth = 0.01f;
     [SerializeField] float _minLineWidth = 0.0005f;
-
     [SerializeField] Material _material;
-
     [SerializeField] private Color _currentColor;
+
     public Color CurrentColor
     {
         get { return _currentColor; }
@@ -45,11 +44,18 @@ public class LineDrawing : MonoBehaviour
     private Vector3 _previousLinePoint;
     private const float _minDistanceBetweenLinePoints = 0.0005f;
 
+    // —— 新增：存储原始点用于滑动平均 ——  
+    private List<Vector3> rawPoints = new List<Vector3>();
+
     private void StartNewLine()
     {
+        // 清空滤波缓存
+        rawPoints.Clear();
+
         var go = new GameObject("line");
-        LineRenderer lineRenderer = go.AddComponent<LineRenderer>();
-        _currentLine = lineRenderer;
+        var lr = go.AddComponent<LineRenderer>();
+        _currentLine = lr;
+
         _currentLine.positionCount = 0;
         _currentLine.material = _material;
         _currentLine.material.color = _currentColor;
@@ -61,60 +67,69 @@ public class LineDrawing : MonoBehaviour
         _currentLine.widthCurve = new AnimationCurve();
         _currentLine.shadowCastingMode = ShadowCastingMode.Off;
         _currentLine.receiveShadows = false;
+
         _lines.Add(go);
-        _previousLinePoint = Vector3.zero;
         _currentLineWidths.Clear();
+        _previousLinePoint = Vector3.zero;
     }
 
     private void TriggerHaptics()
     {
         const float dampingFactor = 0.6f;
         const float duration = 0.01f;
-        float middleButtonPressure = Stylus.CurrentState.cluster_middle_value * dampingFactor;
-        Stylus.TriggerHapticPulse(middleButtonPressure, duration);
+        float pressure = Stylus.CurrentState.cluster_middle_value * dampingFactor;
+        Stylus.TriggerHapticPulse(pressure, duration);
+    }
+
+    /// <summary>
+    /// 三点滑动平均：抑制高频抖动
+    /// </summary>
+    private Vector3 GetSmoothedPoint(Vector3 newPt)
+    {
+        rawPoints.Add(newPt);
+        int c = rawPoints.Count;
+        if (c < 3) return newPt;
+        var p0 = rawPoints[c - 3];
+        var p1 = rawPoints[c - 2];
+        var p2 = rawPoints[c - 1];
+        return (p0 + p1 + p2) / 3f;
     }
 
     private void AddPoint(Vector3 position, float width)
     {
-        if (Vector3.Distance(position, _previousLinePoint) > _minDistanceBetweenLinePoints)
+        // 过滤噪声后再判断距离
+        Vector3 smoothPos = GetSmoothedPoint(position);
+        if (Vector3.Distance(smoothPos, _previousLinePoint) > _minDistanceBetweenLinePoints)
         {
-            TriggerHaptics();
-            _previousLinePoint = position;
+            _previousLinePoint = smoothPos;
             _currentLine.positionCount++;
-            _currentLineWidths.Add(Math.Max(width * _maxLineWidth, _minLineWidth));
-            _currentLine.SetPosition(_currentLine.positionCount - 1, position);
+            _currentLine.SetPosition(_currentLine.positionCount - 1, smoothPos);
 
-            AnimationCurve curve = new AnimationCurve();
-            if (_currentLineWidths.Count > 1)
-            {
-                for (int i = 0; i < _currentLineWidths.Count; i++)
-                {
-                    curve.AddKey(i / (float)(_currentLineWidths.Count - 1), _currentLineWidths[i]);
-                }
-            }
-            else
-            {
-                curve.AddKey(0, _currentLineWidths[0]);
-            }
+            float w = Math.Max(width * _maxLineWidth, _minLineWidth);
+            _currentLineWidths.Add(w);
 
+            // 即时触觉反馈
+            TriggerHaptics();
+
+            // 重建宽度曲线（可选：按需改为分批或结束后构建）
+            var curve = new AnimationCurve();
+            int n = _currentLineWidths.Count;
+            for (int i = 0; i < n; i++)
+                curve.AddKey(i / (float)(n - 1), _currentLineWidths[i]);
             _currentLine.widthCurve = curve;
         }
     }
 
     private void RemoveLastLine()
     {
-        if (_lines.Count == 0) return;
-        GameObject lastLine = _lines[_lines.Count - 1];
+        var last = _lines[_lines.Count - 1];
         _lines.RemoveAt(_lines.Count - 1);
-        Destroy(lastLine);
+        Destroy(last);
     }
 
     private void ClearAllLines()
     {
-        foreach (var line in _lines)
-        {
-            Destroy(line);
-        }
+        foreach (var ln in _lines) Destroy(ln);
         _lines.Clear();
     }
 
@@ -122,40 +137,26 @@ public class LineDrawing : MonoBehaviour
     {
         if (!Stylus) return;
 
-        // 新增：只有在设置完成后才允许绘图
-        if (!PenCornerSetter.IsDrawingAreaSet)
-        {
-            if (_isDrawing)
-            {
-                _isDrawing = false;
-            }
-            // 不 return，让后续 UI / Undo / 反馈功能继续工作
-            return;
-        }
-
         float analogInput = Mathf.Max(Stylus.CurrentState.tip_value, Stylus.CurrentState.cluster_middle_value);
 
+        // 开始或继续绘制
         if (analogInput > 0 && Stylus.CanDraw())
         {
-            Vector3 tip = Stylus.CurrentState.inkingPose.position;
-
-            if (!DrawingBoundaryChecker.IsInsideDrawingArea(tip))
-            {
-                // 禁止绘图（边界外）
-                _isDrawing = false;
-                return;
-            }
-
             if (!_isDrawing)
             {
                 StartNewLine();
                 _isDrawing = true;
             }
-            AddPoint(tip, _lineWidthIsFixed ? 1.0f : analogInput);
+            AddPoint(Stylus.CurrentState.inkingPose.position, _lineWidthIsFixed ? 1f : analogInput);
+        }
+        else
+        {
+            _isDrawing = false;
         }
 
-        // Undo by cluster_back button or double tap
-        if (Stylus.CurrentState.cluster_back_double_tap_value || Stylus.CurrentState.cluster_back_value)
+        // 撤销（双击或长按 Back 键）
+        if (Stylus.CurrentState.cluster_back_double_tap_value ||
+            Stylus.CurrentState.cluster_back_value)
         {
             if (_lines.Count > 0 && !_doubleTapDetected)
             {
@@ -163,11 +164,8 @@ public class LineDrawing : MonoBehaviour
                 RemoveLastLine();
             }
             _doubleTapDetected = true;
-
-            if (_lines.Count > 0 && Time.time >= (buttonPressedTimestamp + longPressDuration))
-            {
+            if (_lines.Count > 0 && Time.time >= buttonPressedTimestamp + longPressDuration)
                 ClearAllLines();
-            }
         }
         else
         {
