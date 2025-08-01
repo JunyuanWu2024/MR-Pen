@@ -1,5 +1,4 @@
-﻿// DesktopSetupManager.cs
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using UnityEngine;
 
 public class DesktopSetupManager : MonoBehaviour
@@ -8,6 +7,12 @@ public class DesktopSetupManager : MonoBehaviour
     [SerializeField] private GameObject debugPointPrefab;
     [SerializeField] private GameObject confirmedDesktopPrefab;
     [SerializeField] private GameObject grabPointPrefab;
+
+    [Header("Virtual Desk Size Setting")]
+    [Tooltip("对检测到的桌面长度应用的倍率")]
+    [SerializeField] private float lengthMultiplier = 1f;
+    [Tooltip("对检测到的桌面宽度应用的倍率")]
+    [SerializeField] private float widthMultiplier = 1f;
 
     [Header("Pool Settings")]
     [SerializeField] private int poolSize = 200;
@@ -27,30 +32,38 @@ public class DesktopSetupManager : MonoBehaviour
     public int GridCountY { get; private set; }
     public int GridCountZ { get; private set; }
 
-    // 校准 & 调试
+    // Calibration & Debug
     private List<Vector3> calibrationSamples = new List<Vector3>();
     private List<Vector3> rectCorners = new List<Vector3>();
     private List<GameObject> debugPoints = new List<GameObject>();
 
-    // 平面信息
+    // Plane data
     private Vector3 planeOrigin, planeNormal, planeXAxis, planeYAxis;
-    private bool isSetting = false;
-    private GameObject currentDesk;
-
     public Vector3 PlaneOrigin => planeOrigin;
     public Vector3 PlaneNormal => planeNormal;
     public Vector3 PlaneXAxis => planeXAxis;
     public Vector3 PlaneYAxis => planeYAxis;
-    public Transform DeskTransform => currentDesk?.transform;
 
-    // 上次激活的格点索引
+    // “Confirmed” desk parameters
+    private bool deskConfirmed = false;
+    private Vector3 deskCenter;
+    private Quaternion deskRotation;
+    private Vector3 deskScale;
+    private float deskLength, deskWidth;
+
+    // Runtime tracking desk
+    private GameObject trackingDesk;
+
+    // Last active grid indices
     private List<int> lastActiveIndices = new List<int>();
     public IReadOnlyList<int> LastActiveIndices => lastActiveIndices;
 
-    // —— 校准流程 —— 
+    private bool isSetting = false;
+
+    // —— Setup Mode —— 
     public bool EnterSetupMode()
     {
-        if (currentDesk != null) return false;
+        if (deskConfirmed) return false;
         calibrationSamples.Clear();
         rectCorners.Clear();
         isSetting = true;
@@ -95,54 +108,56 @@ public class DesktopSetupManager : MonoBehaviour
         Vector3 D = rectCorners[3];
         Vector3 dirL = (B - A).normalized;
         Vector3 dirW = Vector3.Cross(planeNormal, dirL).normalized;
-        float len = Vector3.Distance(A, B);
-        float wid = Vector3.Dot(D - A, dirW);
+
+        float rawLen = Vector3.Distance(A, B);
+        float rawWid = Vector3.Dot(D - A, dirW);
+
+        float len = rawLen * lengthMultiplier;
+        float wid = rawWid * widthMultiplier;
 
         Vector3 center = A + dirL * (len * 0.5f) + dirW * (wid * 0.5f);
         center.y = planeOrigin.y;
         Quaternion rot = Quaternion.LookRotation(dirW, planeNormal);
 
-        // 实例化桌面并立即脱离任何父级
-        currentDesk = Instantiate(confirmedDesktopPrefab, center, rot);
-        currentDesk.transform.SetParent(null, true);
+        deskCenter = center;
+        deskRotation = rot;
+        deskLength = len;
+        deskWidth = wid;
 
-        var mf = currentDesk.GetComponent<MeshFilter>();
-        if (mf != null && mf.sharedMesh != null)
+        var mfPrefab = confirmedDesktopPrefab.GetComponent<MeshFilter>();
+        if (mfPrefab != null && mfPrefab.sharedMesh != null)
         {
-            var sz = mf.sharedMesh.bounds.size;
-            currentDesk.transform.localScale = new Vector3(len / sz.x, 0.001f, wid / sz.z);
+            var baseSz = mfPrefab.sharedMesh.bounds.size;
+            deskScale = new Vector3(len / baseSz.x, 0.001f, wid / baseSz.z);
         }
         else
         {
-            currentDesk.transform.localScale = new Vector3(len, 0.001f, wid);
+            deskScale = new Vector3(len, 0.001f, wid);
         }
 
-        // 1. 计算所有格点位置（包含外扩）
-        GenerateGridPointPositions(
-            gridSpacingHorizontal,
-            gridSpacingVertical,
-            gridMaxHeight,
-            extensionDistance
-        );
-        // 2. 初始化对象池
-        InitializePointPool();
-
+        deskConfirmed = true;
         isSetting = false;
         ClearDebugPoints();
+
+        GenerateGridPointPositions(gridSpacingHorizontal, gridSpacingVertical, gridMaxHeight, extensionDistance);
+        InitializePointPool();
     }
 
     public void RedoSetup()
     {
-        if (currentDesk != null)
-        {
-            Destroy(currentDesk);
-            currentDesk = null;
-        }
+        deskConfirmed = false;
+        deskCenter = Vector3.zero;
+        deskRotation = Quaternion.identity;
+        deskScale = Vector3.one;
+        deskLength = deskWidth = 0f;
+
+        if (trackingDesk != null) Destroy(trackingDesk);
+        trackingDesk = null;
+
         if (grabPointPool != null)
-        {
             foreach (var gp in grabPointPool)
                 gp.SetActive(false);
-        }
+
         lastActiveIndices.Clear();
     }
 
@@ -153,26 +168,33 @@ public class DesktopSetupManager : MonoBehaviour
         debugPoints.Clear();
     }
 
-    // —— 1. 计算格点位置（扩展边界） —— 
-    private void GenerateGridPointPositions(
-        float hS, float vS, float maxH, float extDist
-    )
+    // —— 1. 计算格点位置 —— 
+    private void GenerateGridPointPositions(float hS, float vS, float maxH, float extDist)
     {
-        var tf = currentDesk.transform;
-        var mf = tf.GetComponent<MeshFilter>();
-        Vector3 baseSz = (mf != null && mf.sharedMesh != null)
-            ? mf.sharedMesh.bounds.size
-            : new Vector3(1f, 0f, 1f);
+        if (!deskConfirmed)
+        {
+            gridPoints = new Vector3[0];
+            GridCountX = GridCountY = GridCountZ = 0;
+            return;
+        }
 
-        float w = baseSz.x * tf.localScale.x;
-        float l = baseSz.z * tf.localScale.z;
+        Vector3 O = deskCenter;
+        Quaternion R = deskRotation;
+        var mfPrefab = confirmedDesktopPrefab.GetComponent<MeshFilter>();
+        Vector3 baseSz = (mfPrefab != null && mfPrefab.sharedMesh != null)
+            ? mfPrefab.sharedMesh.bounds.size
+            : new Vector3(1f, 0f, 1f);
+        Vector3 scale = deskScale;
+
+        float w = baseSz.x * scale.x;
+        float l = baseSz.z * scale.z;
         float halfW = w * 0.5f;
         float halfL = l * 0.5f;
-        float extHalfW = halfW + extDist;
-        float extHalfL = halfL + extDist;
+        float extHW = halfW + extDist;
+        float extHL = halfL + extDist;
 
-        int cx = Mathf.FloorToInt((extHalfW * 2f) / hS) + 1;
-        int cz = Mathf.FloorToInt((extHalfL * 2f) / hS) + 1;
+        int cx = Mathf.FloorToInt((extHW * 2f) / hS) + 1;
+        int cz = Mathf.FloorToInt((extHL * 2f) / hS) + 1;
         int cy = Mathf.FloorToInt(maxH / vS) + 1;
 
         GridCountX = cx;
@@ -180,18 +202,15 @@ public class DesktopSetupManager : MonoBehaviour
         GridCountZ = cz;
 
         var pts = new List<Vector3>(cx * cz * cy);
-        Quaternion R = tf.rotation;
-        Vector3 O = tf.position;
-
         for (int iy = 0; iy < cy; iy++)
         {
             float y = iy * vS;
             for (int ix = 0; ix < cx; ix++)
             {
-                float x = -extHalfW + ix * hS;
+                float x = -extHW + ix * hS;
                 for (int iz = 0; iz < cz; iz++)
                 {
-                    float z = -extHalfL + iz * hS;
+                    float z = -extHL + iz * hS;
                     pts.Add(O + R * new Vector3(x, y, z));
                 }
             }
@@ -213,66 +232,84 @@ public class DesktopSetupManager : MonoBehaviour
         }
     }
 
-    // —— 3. 刷新：激活半径内点 + 记录索引 + 渐变透明 —— 
+    // —— 3. 刷新 & 延展桌面逻辑 —— 
     public void RefreshPoolAroundStylus(Vector3 stylusPos, float radius)
     {
-        if (currentDesk == null)
+        if (!deskConfirmed)
         {
-            if (grabPointPool != null)
-                foreach (var gp in grabPointPool)
-                    gp.SetActive(false);
+            for (int i = 0; i < grabPointPool.Length; i++)
+                grabPointPool[i].SetActive(false);
             lastActiveIndices.Clear();
             return;
         }
 
         float r2 = radius * radius;
-        var list = new List<(float dist2, int idx)>();
+        int poolN = grabPointPool.Length;
+        int pointN = gridPoints.Length;
 
-        for (int i = 0; i < gridPoints.Length; i++)
-        {
-            float d2 = (gridPoints[i] - stylusPos).sqrMagnitude;
-            if (d2 <= r2) list.Add((d2, i));
-        }
-
-        list.Sort((a, b) => a.dist2.CompareTo(b.dist2));
-
+        // 隐藏所有点
+        for (int i = 0; i < poolN; i++)
+            grabPointPool[i].SetActive(false);
         lastActiveIndices.Clear();
-        int n = Mathf.Min(list.Count, grabPointPool.Length);
-        for (int i = 0; i < n; i++)
-            lastActiveIndices.Add(list[i].idx);
 
-        foreach (var gp in grabPointPool)
-            gp.SetActive(false);
+        // 计算距离并排序
+        var distArr = new (float dist2, int idx)[pointN];
+        for (int i = 0; i < pointN; i++)
+            distArr[i] = ((gridPoints[i] - stylusPos).sqrMagnitude, i);
+        System.Array.Sort(distArr, (a, b) => a.dist2.CompareTo(b.dist2));
 
-        for (int i = 0; i < n; i++)
+        // 激活并渐变透明
+        int shown = 0;
+        for (int i = 0; i < pointN && shown < poolN; i++)
         {
-            var gp = grabPointPool[i];
-            var idx = list[i].idx;
-            var pos = gridPoints[idx];
-            gp.transform.position = pos;
+            var (d2, idx) = distArr[i];
+            if (d2 > r2) break;
 
-            float dist = Mathf.Sqrt(list[i].dist2);
-            float alpha = 1f - Mathf.Clamp01(dist / radius);
+            var gp = grabPointPool[shown];
+            gp.transform.position = gridPoints[idx];
+
+            float alpha = 1f - (d2 / r2);
             var mr = gp.GetComponent<MeshRenderer>();
             if (mr)
             {
                 var c = mr.material.color;
-                c.a = alpha;
-                mr.material.color = c;
+                mr.material.color = new Color(c.r, c.g, c.b, alpha);
             }
 
             gp.SetActive(true);
+            lastActiveIndices.Add(idx);
+            shown++;
         }
+
+        ManageTrackingDesk(stylusPos);
     }
 
-    // —— 4. 锁定桌面高度 —— 
-    private void LateUpdate()
+    // —— 延展桌面管理 —— 
+    private void ManageTrackingDesk(Vector3 stylusPos)
     {
-        if (currentDesk != null)
+        float d = Vector3.Dot(stylusPos - planeOrigin, planeNormal);
+        Vector3 proj = stylusPos - planeNormal * d;
+
+        Vector3 local = Quaternion.Inverse(deskRotation) * (proj - deskCenter);
+        bool outside = Mathf.Abs(local.x) > deskLength * 0.5f
+                       || Mathf.Abs(local.z) > deskWidth * 0.5f;
+
+        if (outside)
         {
-            Vector3 p = currentDesk.transform.position;
-            p.y = planeOrigin.y;
-            currentDesk.transform.position = p;
+            if (trackingDesk == null)
+            {
+                trackingDesk = Instantiate(confirmedDesktopPrefab, proj, deskRotation);
+                trackingDesk.transform.localScale = deskScale;
+            }
+            else
+            {
+                trackingDesk.transform.position = proj;
+            }
+        }
+        else if (trackingDesk != null)
+        {
+            Destroy(trackingDesk);
+            trackingDesk = null;
         }
     }
 }

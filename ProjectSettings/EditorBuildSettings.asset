@@ -12,5 +12,7 @@ EditorBuildSettings:
     path: Assets/Scenes/MR Pen.unity
     guid: 9bf597f5f20a75f4a8217ee6b1995103
   m_configObjects:
+    UnityEditor.XR.ARCore.ARCoreSettings: {fileID: 11400000, guid: 4c9d6abf88dc8a84d9dee9a0588ff2eb, type: 2}
+    com.unity.xr.arfoundation.simulation_settings: {fileID: 11400000, guid: 6ead7542b9018bc40abd7553e2dd5556, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: ba4c7315697ed6b419c77ab33d28b088, type: 2}
     com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 77ab27e6babb1ec4da26d7bdf34ae940, type: 2}

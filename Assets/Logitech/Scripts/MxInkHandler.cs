@@ -127,64 +127,64 @@ public class MxInkHandler : StylusHandler
         }
 
 
-            // 进入校准模式（短按 Grip）
-            if (_stylus.cluster_front_value && !grabWasPressed && setupPhase == SetupPhase.None)
+        // 进入校准模式（短按 Grip）
+        if (_stylus.cluster_front_value && !grabWasPressed && setupPhase == SetupPhase.None)
+        {
+            grabWasPressed = true;
+            if (desktopManager.EnterSetupMode())
             {
-                grabWasPressed = true;
-                if (desktopManager.EnterSetupMode())
-                {
-                    TriggerHapticClick();
-                    setupPhase = SetupPhase.Calibrating;
-                    calibrationCount = cornerCount = 0;
-                    Debug.Log($"[MxInkHandler] → Calibrating (0/3)");
-                }
+                TriggerHapticClick();
+                setupPhase = SetupPhase.Calibrating;
+                calibrationCount = cornerCount = 0;
+                Debug.Log($"[MxInkHandler] → Calibrating (0/3)");
             }
-            if (!_stylus.cluster_front_value) grabWasPressed = false;
-
-            // Calibrating: 长按 Grip+Tip 三秒取点
-            bool both = _stylus.cluster_front_value && _stylus.tip_value > 0;
-            if (both && !isPressingBoth) { isPressingBoth = true; pressStartTime = Time.time; }
-            if (!both && isPressingBoth) isPressingBoth = false;
-            if (both && isPressingBoth && Time.time - pressStartTime >= LONG_PRESS_DURATION)
-            {
-                isPressingBoth = false;
-                if (setupPhase == SetupPhase.Calibrating && calibrationCount < 3)
-                {
-                    desktopManager.AddCalibrationSample(_stylus.inkingPose.position);
-                    calibrationCount++;
-                    TriggerHapticClick();
-                    Debug.Log($"[MxInkHandler] Calibrated point {calibrationCount}/3");
-                    if (calibrationCount == 3)
-                    {
-                        desktopManager.FitPlane();
-                        setupPhase = SetupPhase.CornerPicking;
-                        tipWasPressed = true;
-                        StartCoroutine(StrongVibrate(2f));
-                        Debug.Log("[MxInkHandler] → CornerPicking");
-                    }
-                }
-            }
-
-            // CornerPicking: 点按 Tip 选取角点
-            if (_stylus.tip_value > 0 && !tipWasPressed && setupPhase == SetupPhase.CornerPicking)
-            {
-                tipWasPressed = true;
-                if (cornerCount < 4)
-                {
-                    desktopManager.AddRectCorner(_stylus.inkingPose.position);
-                    cornerCount++;
-                    TriggerHapticClick();
-                    Debug.Log($"[MxInkHandler] Corner point {cornerCount}/4");
-                    if (cornerCount == 4)
-                    {
-                        desktopManager.CreateRectangleFromCorners();
-                        setupPhase = SetupPhase.None;
-                        Debug.Log("[MxInkHandler] → Setup complete");
-                    }
-                }
-            }
-            if (_stylus.tip_value <= 0) tipWasPressed = false;
         }
+        if (!_stylus.cluster_front_value) grabWasPressed = false;
+
+        // Calibrating: 长按 Grip+Tip 三秒取点
+        bool both = _stylus.cluster_front_value && _stylus.tip_value > 0;
+        if (both && !isPressingBoth) { isPressingBoth = true; pressStartTime = Time.time; }
+        if (!both && isPressingBoth) isPressingBoth = false;
+        if (both && isPressingBoth && Time.time - pressStartTime >= LONG_PRESS_DURATION)
+        {
+            isPressingBoth = false;
+            if (setupPhase == SetupPhase.Calibrating && calibrationCount < 3)
+            {
+                desktopManager.AddCalibrationSample(_stylus.inkingPose.position);
+                calibrationCount++;
+                TriggerHapticClick();
+                Debug.Log($"[MxInkHandler] Calibrated point {calibrationCount}/3");
+                if (calibrationCount == 3)
+                {
+                    desktopManager.FitPlane();
+                    setupPhase = SetupPhase.CornerPicking;
+                    tipWasPressed = true;
+                    StartCoroutine(StrongVibrate(2f));
+                    Debug.Log("[MxInkHandler] → CornerPicking");
+                }
+            }
+        }
+
+        // CornerPicking: 点按 Tip 选取角点
+        if (_stylus.tip_value > 0 && !tipWasPressed && setupPhase == SetupPhase.CornerPicking)
+        {
+            tipWasPressed = true;
+            if (cornerCount < 4)
+            {
+                desktopManager.AddRectCorner(_stylus.inkingPose.position);
+                cornerCount++;
+                TriggerHapticClick();
+                Debug.Log($"[MxInkHandler] Corner point {cornerCount}/4");
+                if (cornerCount == 4)
+                {
+                    desktopManager.CreateRectangleFromCorners();
+                    setupPhase = SetupPhase.None;
+                    Debug.Log("[MxInkHandler] → Setup complete");
+                }
+            }
+        }
+        if (_stylus.tip_value <= 0) tipWasPressed = false;
+    }
 
     public override bool CanDraw() => setupPhase == SetupPhase.None && base.CanDraw();
 

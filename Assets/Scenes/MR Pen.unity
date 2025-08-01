@@ -2186,6 +2186,8 @@ MonoBehaviour:
   debugPointPrefab: {fileID: 2314700741461825483, guid: 95946ba50bfb9b3438cc07b818d58c87, type: 3}
   confirmedDesktopPrefab: {fileID: 3432934091939247752, guid: a20892ea3debe844f8c2410fcfda3a9a, type: 3}
   grabPointPrefab: {fileID: 5636789693098909572, guid: 4f7aa38a0083bcb438fece152904b085, type: 3}
+  lengthMultiplier: 1
+  widthMultiplier: 1
   poolSize: 200
   gridSpacingHorizontal: 0.07
   gridSpacingVertical: 0.07
@@ -5802,8 +5804,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   desktopManager: {fileID: 296369139}
   stylus: {fileID: 88493241}
-  showRadius: 0.2
-  gridSpacing: 0.07
+  showRadius: 0.1
+  gridSpacing: 0.05
   lineMaterial: {fileID: 2100000, guid: d9107eaad5fbd854e8137161c24c864d, type: 2}
 --- !u!4 &1113569739
 Transform:
