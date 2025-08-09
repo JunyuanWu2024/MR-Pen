@@ -90,11 +90,13 @@ public class DesktopSetupManager : MonoBehaviour
         planeYAxis = Vector3.Cross(planeNormal, planeXAxis).normalized;
     }
 
-    public void AddRectCorner(Vector3 pos)
+    public void AddRectCorner(Vector3 rawPos)
     {
         if (!isSetting || rectCorners.Count >= 4) return;
-        float d = Vector3.Dot(pos - planeOrigin, planeNormal);
-        Vector3 proj = pos - planeNormal * d;
+
+        // 用最初拟合好的 planeOrigin / planeNormal
+        float d = Vector3.Dot(rawPos - planeOrigin, planeNormal);
+        Vector3 proj = rawPos - planeNormal * d;    // ← 纯粹投影到拟合平面
         rectCorners.Add(proj);
         debugPoints.Add(Instantiate(debugPointPrefab, proj, Quaternion.identity));
     }
@@ -103,6 +105,7 @@ public class DesktopSetupManager : MonoBehaviour
     {
         if (!isSetting || rectCorners.Count < 4) return;
 
+        // 1. 计算矩形参数
         Vector3 A = rectCorners[0];
         Vector3 B = rectCorners[1];
         Vector3 D = rectCorners[3];
@@ -115,6 +118,7 @@ public class DesktopSetupManager : MonoBehaviour
         float len = rawLen * lengthMultiplier;
         float wid = rawWid * widthMultiplier;
 
+        // 2. 计算中心、朝向和缩放
         Vector3 center = A + dirL * (len * 0.5f) + dirW * (wid * 0.5f);
         center.y = planeOrigin.y;
         Quaternion rot = Quaternion.LookRotation(dirW, planeNormal);
@@ -124,6 +128,7 @@ public class DesktopSetupManager : MonoBehaviour
         deskLength = len;
         deskWidth = wid;
 
+        // 3. 根据 Prefab Mesh 计算 scale
         var mfPrefab = confirmedDesktopPrefab.GetComponent<MeshFilter>();
         if (mfPrefab != null && mfPrefab.sharedMesh != null)
         {
@@ -135,13 +140,22 @@ public class DesktopSetupManager : MonoBehaviour
             deskScale = new Vector3(len, 0.001f, wid);
         }
 
+        // 4. 标记完成、清理 debug 点
         deskConfirmed = true;
         isSetting = false;
         ClearDebugPoints();
 
+        // 5. 生成网格点并初始化对象池
         GenerateGridPointPositions(gridSpacingHorizontal, gridSpacingVertical, gridMaxHeight, extensionDistance);
         InitializePointPool();
+
+        // —— 方案 B：生成完后一次性把所有 gridPoints 上移 0.0005 米 ——  
+        for (int i = 0; i < gridPoints.Length; i++)
+        {
+            gridPoints[i] += planeNormal * 0.01f;  // 0.0005m = 0.5mm
+        }
     }
+
 
     public void RedoSetup()
     {
