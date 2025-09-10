@@ -12,8 +12,8 @@ PlayerSettings:
   targetDevice: 2
   useOnDemandResources: 0
   accelerometerFrequency: 60
-  companyName: logitech
-  productName: MX_Ink_OpenXR_Sample
+  companyName: VertexLab
+  productName: SEGAR GUIDES
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0, g: 0, b: 0, a: 1}
@@ -163,7 +163,7 @@ PlayerSettings:
   androidSupportedAspectRatio: 1
   androidMaxAspectRatio: 2.1
   applicationIdentifier:
-    Android: com.logitech.MX_Ink_OpenXR_Sample
+    Android: com.VertexLab.SEGARGUIDES
     Standalone: com.logitech.MX-Ink-OpenXR-Sample
   buildNumber:
     Standalone: 0
@@ -290,7 +290,7 @@ PlayerSettings:
   - m_BuildTarget: 
     m_Icons:
     - serializedVersion: 2
-      m_Icon: {fileID: 2800000, guid: 22c6f47a9b01a6b42be4b3ea8be1a388, type: 3}
+      m_Icon: {fileID: 2800000, guid: f15a76794ac2ea14a804b0659b1de43f, type: 3}
       m_Width: 128
       m_Height: 128
       m_Kind: 0
@@ -789,8 +789,8 @@ PlayerSettings:
   apiCompatibilityLevelPerPlatform: {}
   m_RenderingPath: 1
   m_MobileRenderingPath: 1
-  metroPackageName: MX_Ink_OpenXR_Sample
-  metroPackageVersion: 
+  metroPackageName: MXInkOpenXRSample
+  metroPackageVersion: 1.0.0.0
   metroCertificatePath: 
   metroCertificatePassword: 
   metroCertificateSubject: 
@@ -798,7 +798,7 @@ PlayerSettings:
   metroCertificateNotAfter: 0000000000000000
   metroApplicationDescription: MX_Ink_OpenXR_Sample
   wsaImages: {}
-  metroTileShortName: 
+  metroTileShortName: MX_Ink_OpenXR_Sample
   metroTileShowName: 0
   metroMediumTileShowName: 0
   metroLargeTileShowName: 0
